@@ -1,0 +1,132 @@
+name: Build NixOS Linda ISO
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Free Disk Space
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Create flake.nix
+        run: |
+          cat << 'EOF' > flake.nix
+          {
+            description = "Accessible Live ISO with MATE, Linda, Web Browsers and Productivity Apps";
+
+            inputs = {
+              nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+              linda.url = "github:Mudb0y/linda";
+            };
+
+            outputs = { self, nixpkgs, linda, ... }: {
+              nixosConfigurations.live = nixpkgs.lib.nixosSystem {
+                system = "x86_64-linux";
+
+                modules = [
+                  "${nixpkgs}/nixos/modules/installer/cd-dvd/installation-cd-graphical-base.nix"
+
+                  ({ pkgs, ... }: {
+                    services.xserver = {
+                      enable = true;
+                      desktopManager.mate.enable = true;
+                      displayManager.lightdm.enable = true;
+                    };
+
+                    services.displayManager.autoLogin = {
+                      enable = true;
+                      user = "nixos";
+                    };
+
+                    hardware.uinput.enable = true;
+
+                    services.gnome.at-spi2-core.enable = true;
+                    security.rtkit.enable = true;
+                    services.pulseaudio.enable = false;
+
+                    services.pipewire = {
+                      enable = true;
+                      pulse.enable = true;
+                      alsa.enable = true;
+                      wireplumber.enable = true;
+                    };
+
+                    services.speechd.enable = true;
+
+                    environment.sessionVariables = {
+                      MOZ_ACCESSIBILITY_ATK = "1";
+                    };
+
+                    environment.systemPackages = [
+                      linda.packages.x86_64-linux.default
+                      pkgs.espeak-ng
+                      pkgs.speechd
+                      pkgs.orca
+                      pkgs.firefox
+                      pkgs.chromium
+                      pkgs.libreoffice-fresh
+                      pkgs.gedit
+                      pkgs.vlc
+                      pkgs.audacity
+                    ];
+
+                    environment.etc."xdg/autostart/linda.desktop".text = ''
+                      [Desktop Entry]
+                      Type=Application
+                      Exec=${linda.packages.x86_64-linux.default}/bin/linda
+                      Hidden=false
+                      NoDisplay=false
+                      X-GNOME-Autostart-enabled=true
+                      Name=Linda Screen Reader
+                    '';
+
+                    users.users.nixos = {
+                      isNormalUser = true;
+                      extraGroups = [
+                        "wheel"
+                        "audio"
+                        "video"
+                        "input"
+                        "uinput"
+                      ];
+                    };
+
+                    image.baseName = "Accessible-Linux-Linda";
+                  })
+                ];
+              };
+            };
+          }
+          EOF
+
+      - name: Build ISO
+        run: |
+          nix build --show-trace .#nixosConfigurations.live.config.system.build.isoImage
+
+      - name: Upload ISO Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Linda-Accessible-ISO
+          path: result/iso/*.iso
+          if-no-files-found: error
+          compression-level: 0
