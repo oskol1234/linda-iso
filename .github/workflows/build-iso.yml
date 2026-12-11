@@ -46,7 +46,7 @@ jobs:
                 modules = [
                   "${nixpkgs}/nixos/modules/installer/cd-dvd/installation-cd-graphical-base.nix"
 
-                  ({ pkgs, ... }: {
+                  ({ lib, pkgs, ... }: {
                     services.xserver = {
                       enable = true;
                       desktopManager.mate.enable = true;
@@ -111,7 +111,7 @@ jobs:
                       ];
                     };
 
-                    image.baseName = "Accessible-Linux-Linda";
+                    image.baseName = lib.mkForce "Accessible-Linux-Linda";
                   })
                 ];
               };
